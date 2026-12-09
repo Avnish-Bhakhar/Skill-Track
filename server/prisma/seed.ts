@@ -1,3 +1,4 @@
+import { loadEnvConfig } from "@next/env";
 import { faker } from "@faker-js/faker/locale/en_IN";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
@@ -5,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { normalize } from "../lib/core/taxonomy";
 import { SKILLS } from "../lib/core/taxonomyData";
 import { buildSeedData } from "../lib/core/seedData";
+
+loadEnvConfig(process.cwd());
 
 const prisma = new PrismaClient();
 

@@ -12,18 +12,17 @@ Records what happened to skilling trainees after the course: placement, skill ga
 - **The comparison group is generated sample data.** Do not quote the impact figures as real results.
 - **`npm run seed` deletes all records** in the database it points at, then loads sample data. Never run it against live data.
 - **AI model:** Groq has retired its Llama chat models ([deprecations](https://console.groq.com/docs/deprecations)), so the default is `openai/gpt-oss-120b`. Set `GROQ_MODEL` to use another.
-- No lock files are included. `npm install` creates them; commit them.
+- `npm install` creates lock files for the Neon config and each app; commit them and keep them synchronized with their package manifests.
 
 ## Setup
 
 You need Node 20.11 or newer and PostgreSQL 14 or newer (or a Neon database).
 
+The ignored `server/.env` contains the Neon production branch connection strings. Apply committed migrations with `npx prisma migrate deploy` before using the app against that branch. For local development, point both database variables at a separate local database and use `npx prisma migrate dev`.
+
 ```bash
 cd server
-cp .env.example .env          # edit DATABASE_URL, JWT_SECRET, GROQ_API_KEY
 npm install
-npx prisma migrate dev
-npm run seed
 npm run dev                   # http://localhost:4000
 ```
 
@@ -38,15 +37,16 @@ npm run dev                   # http://localhost:5173
 
 ## Default admin
 
-Admin credentials are configured via `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your `server/.env` file before running the seed script. Always set your own strong credentials before deploying or running in production.
+For local development, the ignored `server/.env` has a generated admin password. Render generates a separate password for the deployed app; view it in the API service's Environment settings.
 
 ## Environment variables
 
 | File | Name | Purpose |
 | --- | --- | --- |
-| server/.env | `DATABASE_URL` | PostgreSQL connection string |
-| server/.env | `JWT_SECRET` | Long random string that signs logins (`openssl rand -hex 32`) |
-| server/.env | `GROQ_API_KEY` | Needed for PDF skill extraction and recommendations only |
+| server/.env | `DATABASE_URL` | Pooled Neon connection string used by the app |
+| server/.env | `DATABASE_URL_UNPOOLED` | Direct Neon connection string used by Prisma migrations |
+| server/.env | `JWT_SECRET` | Long random string that signs logins (generated for the local trial environment) |
+| server/.env | `GROQ_API_KEY` | Optional; enables PDF skill extraction and AI recommendations |
 | server/.env | `GROQ_MODEL` | Optional model override |
 | server/.env | `CLIENT_URL` | Client origin for CORS and check-in links. Comma separated if more than one; the first is used in links |
 | server/.env | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Admin created by the seed |
@@ -96,24 +96,25 @@ Limits: 4 MB and 5,000 rows per file.
 - **Impact**: trainees against comparison records, with comparison figures re-weighted to the trainees' district mix. It is not a randomised study.
 - The model only extracts terms and writes advice. Matching to the skill list is done in code; unknown terms go to the unmapped queue.
 
-## Deployment (Neon and Vercel)
+## Deployment (Render)
 
-1. Create a Neon project. Copy both the direct and the pooled connection strings.
-2. From your machine, with `DATABASE_URL` set to the **direct** string: `npx prisma migrate deploy`. For a demo only, also `npm run seed`.
-3. Push the repository to GitHub.
-4. Vercel project 1: root directory `server`. Add every server variable, with `DATABASE_URL` set to the **pooled** string. Deploy.
-5. Vercel project 2: root directory `client`, framework Vite. Set `VITE_API_URL` to the server URL. Deploy.
-6. Set the server's `CLIENT_URL` to the client URL and redeploy the server.
+1. Push the repository to GitHub. `render.yaml` defines the API and client; local `.env` files are ignored and are not deployed.
+2. In Render, choose **New > Blueprint**, connect the repository, and apply the Blueprint. When prompted, set `DATABASE_URL` to the pooled value and `DATABASE_URL_UNPOOLED` to the direct value from `server/.env`. Render generates the JWT and admin password and wires the service URLs.
+3. Before using the app, apply migrations with `npx prisma migrate deploy` from `server` using the direct Neon URL. The API's first successful deploy seeds trial demo data and creates the admin from Render's `ADMIN_EMAIL` and `ADMIN_PASSWORD`. **Seeding deletes all existing records; use only with an empty database or after backing up data.**
+4. Open the API service's Environment settings to view the generated `ADMIN_PASSWORD`; the login email is `admin@example.com`.
+5. To enable PDF skill extraction and AI recommendations, add `GROQ_API_KEY` to the API service's environment and redeploy. It is optional; the rest of the app works without it.
+
+Render's free web services can spin down when idle. Review your Neon plan's limits before using this setup for important or long-lived data.
 
 ### Custom domain
 
-In each Vercel project open Settings, then Domains, and add for example `desk.yourdomain.in` (client) and `api.yourdomain.in` (server). Create the DNS records Vercel shows. Then update `VITE_API_URL` and `CLIENT_URL` to the new addresses and redeploy both.
+In Render, add custom domains to the static site and API service and follow the displayed DNS instructions. Then update `VITE_API_URL` and `CLIENT_URL` to the new origins and redeploy both services.
 
 ### Before going public
 
 - Have your department check the Privacy and Terms pages (`client/src/pages/Legal.jsx`) and add a contact.
-- Change the admin password and `JWT_SECRET`.
-- Login has no rate limit. Add one (Vercel Firewall can do it).
+- Rotate the generated admin password and `JWT_SECRET` if needed.
+- Login has no rate limit. Add application-level rate limiting before public use.
 
 ## API routes
 
